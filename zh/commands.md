@@ -1,6 +1,6 @@
 # 子命令参考
 
-> 适用于 **neca v1.7.0**。本文覆盖全部内置子命令、参数、交互确认与退出码。
+> 适用于 **neca v2.1.0**。本文覆盖全部内置子命令、参数、交互确认与退出码。
 > 全局开关可放在命令任意位置；在任一命令后加 `--help` 可查看该层用法。
 > 写操作建议先加 `--dry-run`，确认输出后再实际执行。
 
@@ -15,12 +15,27 @@
 | `--lang zh-CN\|zh-TW\|en-US` | 覆盖本次命令语言；未指定时读取配置 |
 | `--config <文件>` | 本次命令使用指定配置文件（等价设置 `NECA_CONFIG`） |
 | `--reload-mode creds\|restart` | 覆盖 CRL 重载方式（等价设置 `NECA_RELOAD_MODE`） |
+| `--actor <名称>` | v2：记录本次操作的责任人（默认操作系统用户） |
+| `--target <标识>` | v2：记录操作对象（资产/租户）；证书命令仍以 CN 与序列号为目标 |
 | `--version` / `-V` | 显示版本、提交号、构建时间与平台 |
 | `-h` / `--help` | 显示当前层帮助 |
 
 `--dry-run` 只拦截会写状态的命令：cert 的 issue/reissue/revoke/unrevoke/trash/platform/package/export，pki index sync、pki downloads clean，trash restore/purge，以及 web 的 readonly on/off、idle-timeout 修改、export on/off、lock、lockdown。只读命令不受影响。`cert import` 是例外：`--dry-run` 由命令自身执行只读校验并输出计划，不写入。
 
 **退出码**：`0` 成功（允许附带 WARN）；`1` 用法错误；`2` 运行期失败；`3` 前置条件不满足（证书已存在、缺 CA、helper 不可用、权限不足等）。
+
+### 操作者、目标与 root 边界（v2）
+
+~~~bash
+neca --actor alice --target vpn-gw-01 cert issue TMP01 --platforms windows
+neca --actor alice cert revoke TMP01
+~~~
+
+- `--actor` 记录“谁负责这次操作”；默认取当前操作系统用户，通过 sudo 执行时建议显式填写真实操作者。
+- `--target` 记录操作对象（资产、租户或网关标识），写入审计 `detail.target`；证书操作仍优先使用序列号作为证书目标。
+- 审计 JSONL 同时记录 `detail.os_user`、`detail.root`、`detail.actor_explicit`，可区分登录身份、实际执行身份与 root 提权。
+
+**root 边界**：只有 `neca web readonly on|off`、`neca web idle-timeout <时长>`、`neca web export on|off`、`neca web lock`、`neca web lockdown`、`neca backup create|verify|restore` 与 `neca pass`（necap 因素管理）要求 root。证书签发、吊销、解除吊销、删除、导入导出与回收站操作都不要求 root；以 root 执行时审计会标记 `detail.root=true`，请配合 `--actor` 保留真实责任人，不要用 root 日常签发证书。
 
 ## 顶层命令
 
@@ -53,6 +68,46 @@ neca completion powershell | Out-String | Invoke-Expression
 ~~~
 
 生成 bash、zsh、fish、PowerShell 补全脚本，输出到 stdout，不修改 shell 配置。补全覆盖顶层命令、命名空间子命令、别名与主要开关；PowerShell 也可使用简写 `pwsh`。持久安装时按所用 shell 的补全目录保存脚本即可。
+
+## backup
+
+备份命令需要 root；只处理本机数据目录，不通过 Web/helper 暴露。
+
+### backup create
+
+~~~bash
+neca backup create --gpg-recipient <接收者指纹> \
+  --out /root/neca-backup-$(date +%Y%m%d-%H%M%S).tar.gz.gpg
+neca backup create --root /opt/ipsec --include pki,clients --gpg-recipient <指纹> --out <文件>
+~~~
+
+- `--gpg-recipient` 可重复；只接受 16–64 位十六进制指纹，不接受模糊 uid。
+- 默认包含 `config`、`pki`、`clients`、`downloads`、`swanctl`、`web-secrets` 等；缺失的可选项跳过，默认模式要求 `pki/ca.key`。
+- 成功后生成 `<归档>.sha256`；边车写入失败会显示 WARN，不回滚已生成的加密归档。
+- 输出为 GPG 公钥加密的 `tar.gz.gpg`；不会写出明文 tar。
+
+### backup verify
+
+~~~bash
+neca backup verify --archive /root/neca-backup-<时间>.tar.gz.gpg
+neca backup verify --archive <文件> --gpg-homedir <目录> --json
+~~~
+
+- 只读校验：可选 `.sha256`、GPG 解密、gzip/tar、manifest、归档路径与符号链接安全；不恢复文件，不写出明文。
+- 需要私钥；未找到 `.sha256` 时仍执行结构校验，结果中 `checksumVerified=false`。
+- 失败返回非零退出码：用法错误 1、运行期失败 2、前置条件不满足 3。
+
+### backup restore
+
+~~~bash
+neca backup restore --archive /root/neca-backup-<时间>.tar.gz.gpg \
+  --out /root/neca-restore-<时间>
+neca backup restore --archive <文件> --out <新目录> --gpg-homedir <目录> --json
+~~~
+
+- 恢复需要 root；目标目录必须尚不存在，父目录必须已存在，恢复命令不会覆盖现有目录。
+- 先写入同目录下的临时 staging，校验 GPG/tar/manifest、路径与符号链接安全后，才原子改名为 `--out`；失败会清理 staging。
+- 可选 `.sha256` 边车存在时先校验；未找到时仍执行结构校验。恢复目录是 staging，确认内容和权限后再人工切换生产数据。
 
 ## config
 
@@ -226,6 +281,16 @@ neca cert package alice --platforms windows,android --installers windows --p12-p
 ~~~
 
 从已有证书重建平台包，不签发新证书、不更换密钥。参数与 issue 的平台/安装器/p12 部分相同。
+
+可选对整个 zip 做 GPG 分离签名：
+
+~~~bash
+neca cert package alice --zip --gpg-signer <签名密钥指纹> [--gpg-homedir <目录>]
+~~~
+
+- `--gpg-signer` 需要同时使用 `--zip`；只接受 16–64 位十六进制指纹，私钥由本机 `gpg-agent` 使用。
+- 成功后生成 `<zip>.asc`，并用本机公钥自校验签名者指纹；失败会删除本次 zip。
+- 签名不提供加密；公钥和指纹应通过独立渠道发布。Web 下载页会显示签名者指纹并提供 `.asc` 下载，但不能替代独立公钥分发。
 
 ### cert import
 

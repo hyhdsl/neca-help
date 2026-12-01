@@ -27,8 +27,7 @@ strongSwan 的部署、防火墙和 IKEv2 配置不在本项目范围内。
 
 ## Web 可以直接暴露公网吗？
 
-不建议。默认只监听回环地址，优先 OpenSSH 本地转发。确需公网访问时，使用系统
-原生 IKEv2 + 反向代理 TLS，并考虑 mTLS；不要把应用直接绑到 `0.0.0.0`。
+不支持把应用直接暴露到公网。Web 默认只监听回环地址，应用自身始终只绑回环，不允许直接监听 `0.0.0.0`。推荐先连接 VPN，再从 VPN 内经稳定域名访问；公网或普通内网访问属于受支持但非推荐的部署方式，必须由部署者在同一主机上用 TLS 反向代理转发到回环端口，并自行承担 TLS、访问控制、限流与审计责任。
 
 ## 支持多用户/RBAC 吗？
 
@@ -36,8 +35,9 @@ strongSwan 的部署、防火墙和 IKEv2 配置不在本项目范围内。
 
 ## 支持 Passkey 吗？
 
-当前只保留接口与 `passkey` 配置开关，未注册登录路由。启用需要 HTTPS、稳定域名
-和 RP ID，需单独设计与评审。
+支持。v1.7 起 Passkey 已作为 necap 第二因素实现，密码仍是第一因素并保留回退。
+公网 HTTPS 入口需要配置匹配的 RP ID/Origin 并重新注册；localhost 入口的旧 Passkey
+不能复用。
 
 ## 为什么不用 SQLite？
 
@@ -61,12 +61,14 @@ M6 的只读查询和签名 Cookie 会话不需要数据库；索引仍是 `inde
 
 ## 如何备份？
 
+使用 `neca backup create` 生成 GPG 公钥加密备份（需要 root；私钥不应放在生产服务器）：
+
 ~~~bash
-tar -C /opt/ipsec -czf /root/ipsec-backup-$(date +%Y%m%d-%H%M%S).tar.gz \
-  pki clients swanctl neca.json web-secrets
+neca backup create --gpg-recipient <接收者指纹> \
+  --out /root/neca-backup-$(date +%Y%m%d-%H%M%S).tar.gz.gpg
 ~~~
 
-备份含 CA 私钥，必须加密并限制访问。
+命令默认包含 `config`、`pki`、`clients`、`downloads`、`swanctl`、`web-secrets` 等，成功后生成 `.sha256` 边车。完整校验与恢复说明见 [部署与日常运维](operations.md#备份)。
 
 ## 旧 bash 脚本还能用吗？
 

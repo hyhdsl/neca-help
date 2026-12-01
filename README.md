@@ -6,11 +6,13 @@
 - [English docs](https://neca.nekobiglazyer.work/en/)
 - [繁體中文文件](https://neca.nekobiglazyer.work/zh-TW/)
 - [项目仓库](https://github.com/hyhdsl/neca)
-- [v1.7.0 Release](https://github.com/hyhdsl/neca/releases/tag/v1.7.0)
+- [v2.1.0 Release](https://github.com/hyhdsl/neca/releases/tag/v2.1.0)
 - [GPG verification / GPG 验证 / GPG 驗證](https://neca.nekobiglazyer.work/zh/#/gpg)
 
-默认只读；Web 写操作通过 root helper 的命令白名单执行。部署环境优先使用 OpenSSH
-本地转发，不直接暴露 Web 端口。
+默认只读；Web 写操作通过 root helper 的命令白名单执行。Web 默认只监听回环地址，
+推荐先连接 VPN 再从 VPN 内经稳定域名访问。公网或普通内网访问属于受支持但不推荐的
+部署方式，必须由部署者在同一主机上用 TLS 反向代理转发到回环端口，并自行承担 TLS、
+访问控制、限流与审计责任；应用自身始终只绑回环，不允许直接监听 `0.0.0.0`。
 
 ## 适用场景
 
