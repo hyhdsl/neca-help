@@ -5,6 +5,7 @@
 - [🧭 从零部署（按平台）](deploy.md)
 - [📦 安装](install.md)
 - [⚙️ 配置](config.md)
+- [🗄️ SQLite 存储](sqlite.md)
 - [🔑 凭据管理](credentials.md)
 - [🔐 CA 操作](ca.md)
 - [💾 备份与恢复](backup.md)
@@ -16,5 +17,5 @@
 
 ---
 
-- 版本：v3.1.0
+- 版本：v3.1.1
 - [项目仓库](https://github.com/hyhdsl/neca)
